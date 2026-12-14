@@ -1,0 +1,91 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CAR Altamira · Registro e consulta</title>
+<style>
+:root{--forest:#163c35;--green:#276452;--ink:#21342f;--muted:#60716a;--paper:#f5f4ee;--line:#dce2d9;--soft:#e9f1eb;--warn:#fff4e4;--accent:#b26b40}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink)}
+header{background:var(--forest);color:#fff;padding:14px 22px;display:flex;justify-content:space-between;align-items:center;gap:16px}
+header h1{font:normal 22px Georgia,serif;margin:0}header small{opacity:.8;display:block;font-size:11px;letter-spacing:.14em;text-transform:uppercase}
+.badge{font-size:11px;border:1px solid #69877d;border-radius:20px;padding:4px 10px;color:#d6e8de}
+nav{display:flex;gap:4px;background:#fff;border-bottom:1px solid var(--line);padding:0 18px;overflow:auto}
+nav button{border:0;background:none;padding:12px 14px;font:inherit;font-weight:650;color:var(--muted);border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}
+nav button.on{color:var(--forest);border-color:var(--green)}
+main{padding:18px 22px;max-width:1600px;margin:0 auto}.view{display:none}.view.on{display:block}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}.kpi b{display:block;font:normal 26px Georgia,serif;color:var(--forest)}.kpi span{font-size:12px;color:var(--muted)}
+input,select,button.btn{font:inherit;padding:8px 10px;border:1px solid #cfd9d0;border-radius:6px;background:#fcfdfa}
+button.btn{cursor:pointer;font-weight:650;background:#fff}button.btn.p{background:var(--forest);color:#fff;border-color:var(--forest)}button.btn:hover{filter:brightness(.97)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}.bar input[type=search]{flex:1;min-width:260px}
+.split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:14px;align-items:start}
+@media(max-width:1000px){.split{grid-template-columns:1fr}}
+canvas{width:100%;height:560px;background:#eef3ee;border:1px solid var(--line);border-radius:8px;display:block;cursor:grab}
+table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+tr.row{cursor:pointer}tr.row:hover{background:var(--soft)}.mono{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;word-break:break-all}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:4px;background:var(--soft);color:var(--green)}.tag.CA{background:#eee;color:#666}.tag.AT{background:#dcefe3}.tag.PE{background:#fdf0d5;color:#8a5a14}.tag.SU{background:#f6e1d8;color:#8a3a1c}
+.notice{padding:10px 12px;background:var(--warn);border-left:3px solid var(--accent);font-size:12.5px;margin:10px 0}.ok{background:var(--soft);border-color:var(--green)}
+.legend{display:flex;gap:12px;font-size:12px;flex-wrap:wrap;margin-top:8px;color:var(--muted)}.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:4px;vertical-align:-2px}
+h3{font:normal 19px Georgia,serif;margin:0 0 8px}h4{margin:12px 0 4px;font-size:13px}.muted{color:var(--muted);font-size:12px}
+</style></head><body>
+<header><div><small>Pesquisa aplicada · UFPA / NUMA / PPGEDAM</small><h1>CAR Altamira · Registro e consulta</h1></div><div class="badge" id="who">fase 1 · uso local · dados de demonstração</div></header>
+<nav id="nav"><button data-v="painel" class="on">Painel</button><button data-v="busca">Busca e mapa</button><button data-v="pessoas">Pessoas (CPF/nome)</button><button data-v="oc">Ocorrências</button><button data-v="aud">Auditoria</button></nav>
+<main>
+<section class="view on" id="v-painel"><div class="kpis" id="kpis"></div><div class="split"><div class="card"><h3>Situação dos cadastros</h3><div id="st"></div></div><div class="card"><h3>Condição de análise</h3><div id="cond"></div></div></div>
+<div class="notice">Os dados cadastrais vêm da camada pública do SICAR (sem titular). Nomes e CPFs exibidos são <b>fictícios</b> (CPFs de teste com dígitos verificadores inválidos). Situação ≠ validação; sobreposição ≠ infração.</div></section>
+
+<section class="view" id="v-busca"><div class="bar"><input type="search" id="q" placeholder="Código CAR, nome ou CPF completo (somente números ou com máscara)">
+<select id="fs"><option value="">Situação</option><option value="AT">Ativo</option><option value="PE">Pendente</option><option value="SU">Suspenso</option><option value="CA">Cancelado</option></select>
+<select id="ft"><option value="">Tipo</option><option>IRU</option><option>AST</option><option>PCT</option></select>
+<input id="fa" type="number" min="0" placeholder="Área mín. (ha)" style="width:130px"><label class="muted"><input type="checkbox" id="fo"> só com sobreposição</label>
+<button class="btn p" id="go">Buscar</button><button class="btn" id="area">Buscar na área visível</button></div>
+<div class="split"><div><canvas id="cv"></canvas><div class="legend"><span><i style="background:#9ec9a8"></i>Ativo</span><span><i style="background:#f1d48a"></i>Pendente</span><span><i style="background:#e5a58e"></i>Suspenso</span><span><i style="background:#cfcfcf"></i>Cancelado</span><span><i style="background:none;border:2px solid #b0301e"></i>com sobreposição &gt; 1 ha</span><span>roda: zoom · arrastar: mover · clique: selecionar</span></div></div>
+<div class="card" style="max-height:640px;overflow:auto"><div id="res"></div><div id="det"></div></div></div></section>
+
+<section class="view" id="v-pessoas"><div class="bar"><input type="search" id="pq" placeholder="Nome ou CPF completo"><button class="btn p" id="pgo">Buscar pessoa</button></div><div class="card" id="pres"><span class="muted">Digite um nome (parcial) ou um CPF completo. O CPF não é guardado em claro: a busca compara um hash (HMAC-SHA256) e exibe apenas máscara.</span></div></section>
+
+<section class="view" id="v-oc"><div class="bar"><a class="btn p" style="text-decoration:none" href="ocorrencia.html" target="_blank">Nova ocorrência (7 etapas)</a><button class="btn" id="ocr">Atualizar</button></div><div class="card" id="oclist"></div></section>
+
+<section class="view" id="v-aud"><div class="card"><div id="chain"></div><table id="auds"></table></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ST={AT:'Ativo',PE:'Pendente',SU:'Suspenso',CA:'Cancelado'},COL={AT:'#9ec9a8',PE:'#f1d48a',SU:'#e5a58e',CA:'#cfcfcf'};
+const br=(n,d=0)=>Number(n).toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const j=async u=>(await fetch(u)).json();
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+b.dataset.v));if(b.dataset.v==='busca')resize();if(b.dataset.v==='oc')loadOc();if(b.dataset.v==='aud')loadAud()});
+let EXT=null;
+async function painel(){const s=await j('/api/stats');EXT=s.extent;
+ $('kpis').innerHTML=[['Imóveis',s.imoveis],['Pares sobrepostos',s.pares],['Pessoas (fictícias)',s.pessoas],['Ocorrências',s.ocorrencias],['Camada de',s.snapshot||'—']].map(([a,b])=>`<div class="card kpi"><b>${typeof b==='number'?br(b):esc(b)}</b><span>${a}</span></div>`).join('');
+ const tot=s.por_status.reduce((a,x)=>a+x.n,0);$('st').innerHTML='<table>'+s.por_status.map(x=>`<tr><td><span class="tag ${x.status}">${ST[x.status]||x.status}</span></td><td>${br(x.n)}</td><td>${br(x.n/tot*100,1)}%</td><td>${br(x.ha)} ha</td></tr>`).join('')+'</table>';
+ $('cond').innerHTML='<table>'+s.condicoes.map(x=>`<tr><td>${esc(x.condicao)}</td><td>${br(x.n)}</td></tr>`).join('')+'</table>';
+ view=null;resize()}
+// ---- mapa ----
+const cv=$('cv'),ctx=cv.getContext('2d');let view=null,feats=[],sel=null,drag=null;
+function resize(){const r=cv.getBoundingClientRect();cv.width=r.width*devicePixelRatio;cv.height=560*devicePixelRatio;if(!EXT)return;if(!view){const w=EXT[2]-EXT[0],h=EXT[3]-EXT[1];const s=Math.min(cv.width/w,cv.height/h)*.95;view={s,x:(EXT[0]+EXT[2])/2,y:(EXT[1]+EXT[3])/2}}loadMap()}
+const wx=px=>view.x+(px-cv.width/2)/view.s,wy=py=>view.y-(py-cv.height/2)/view.s;const sx=x=>cv.width/2+(x-view.x)*view.s,sy=y=>cv.height/2-(y-view.y)*view.s;
+function bbox(){return [wx(0),wy(cv.height),wx(cv.width),wy(0)]}
+let tmr;function loadMap(){clearTimeout(tmr);tmr=setTimeout(async()=>{feats=await j('/api/map?bbox='+bbox().join(','));draw()},120)}
+function ring(g,f){const polys=g.type==='Polygon'?[g.coordinates]:g.coordinates;ctx.beginPath();for(const p of polys)for(const r of p){r.forEach(([x,y],i)=>i?ctx.lineTo(sx(x),sy(y)):ctx.moveTo(sx(x),sy(y)));ctx.closePath()}f()}
+function draw(){ctx.clearRect(0,0,cv.width,cv.height);for(const f of feats){ring(f.g,()=>{ctx.fillStyle=COL[f.s]||'#ccc';ctx.globalAlpha=.55;ctx.fill('evenodd');ctx.globalAlpha=1;ctx.lineWidth=f.o?2:.8;ctx.strokeStyle=f.o?'#b0301e':'#5d6e66';ctx.stroke()})}
+ if(sel){const f=feats.find(x=>x.c===sel);if(f)ring(f.g,()=>{ctx.lineWidth=3.5;ctx.strokeStyle='#163c35';ctx.stroke()})}}
+cv.onwheel=e=>{e.preventDefault();const r=cv.getBoundingClientRect(),px=(e.clientX-r.left)*devicePixelRatio,py=(e.clientY-r.top)*devicePixelRatio,x=wx(px),y=wy(py),k=e.deltaY<0?1.25:.8;view.s*=k;view.x=x-(px-cv.width/2)/view.s;view.y=y+(py-cv.height/2)/view.s;draw();loadMap()};
+cv.onmousedown=e=>{drag={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y,m:false}};window.onmouseup=e=>{if(drag&&!drag.m)pick(e);drag=null;cv.style.cursor='grab'};
+window.onmousemove=e=>{if(!drag)return;const dx=(e.clientX-drag.x)*devicePixelRatio,dy=(e.clientY-drag.y)*devicePixelRatio;if(Math.abs(dx)+Math.abs(dy)>4)drag.m=true;if(drag.m){view.x=drag.vx-dx/view.s;view.y=drag.vy+dy/view.s;cv.style.cursor='grabbing';draw();loadMap()}};
+function inside(pt,r){let c=false;for(let i=0,k=r.length-1;i<r.length;k=i++){const[a,b]=r[i],[d,e]=r[k];if(((b>pt[1])!=(e>pt[1]))&&(pt[0]<(d-a)*(pt[1]-b)/(e-b)+a))c=!c}return c}
+function pick(e){const r=cv.getBoundingClientRect(),pt=[wx((e.clientX-r.left)*devicePixelRatio),wy((e.clientY-r.top)*devicePixelRatio)];const hit=feats.filter(f=>{const polys=f.g.type==='Polygon'?[f.g.coordinates]:f.g.coordinates;return polys.some(p=>inside(pt,p[0]))});if(hit.length)open_(hit[hit.length-1].c)}
+async function open_(cod){sel=cod;draw();const d=await j('/api/imovel/'+cod);if(d.erro){$('det').innerHTML=esc(d.erro);return}
+ $('det').innerHTML=`<h3>Imóvel</h3><div class="mono">${esc(d.cod_imovel)}</div><p><span class="tag ${d.status}">${ST[d.status]}</span> ${esc(d.condicao)} · ${esc(d.tipo)}<br>${br(d.area_ha,2)} ha · ${br(d.m_fiscal,2)} módulos fiscais<br>Criado em ${esc(d.dat_criacao)} · atualizado em ${esc(d.dat_atualizacao)}<br><span class="muted">Fonte: ${esc(d.fonte)} · camada de ${esc(d.snapshot)}</span></p>
+ <h4>Vínculos (fictícios)</h4>${d.vinculos.length?'<table>'+d.vinculos.map(v=>`<tr><td>${esc(v.nome)}${v.ficticio?' <span class="tag">fictício</span>':''}</td><td class="mono">${esc(v.cpf_mask)}</td><td>${esc(v.papel)}</td></tr>`).join('')+'</table>':'<span class="muted">sem vínculo cadastrado</span>'}
+ <h4>Sobreposições &gt; 1 ha (IRU)</h4>${d.sobreposicoes.length?'<table><tr><th>Imóvel</th><th>Sit.</th><th>Inters. (ha)</th></tr>'+d.sobreposicoes.map(o=>`<tr class="row" onclick="open_('${o.outro}')"><td class="mono">…${esc(o.outro.slice(-8))}</td><td>${ST[o.status]||''}${o.categoria==='cancelado'?' <span class="muted">(par com cancelado)</span>':''}</td><td>${br(o.area_ha,2)}</td></tr>`).join('')+'</table>':'<span class="muted">nenhuma</span>'}
+ <h4>Ocorrências</h4>${d.ocorrencias.length?d.ocorrencias.map(o=>`<div><a href="ocorrencia.html?id=${encodeURIComponent(o.id)}" target="_blank">${esc(o.id)}</a> <span class="muted">etapa ${o.etapa+1} · ${esc(o.decisao||'sem decisão')}</span></div>`).join(''):'<span class="muted">nenhuma</span>'}
+ <p><a class="btn p" style="text-decoration:none;display:inline-block" href="ocorrencia.html?cod=${encodeURIComponent(d.cod_imovel)}" target="_blank">Abrir ocorrência para este imóvel</a></p>`;
+ const g=d.geom;const pts=(g.type==='Polygon'?[g.coordinates]:g.coordinates).flat(2).filter((_,i)=>true);}
+async function search(extra=''){const p=new URLSearchParams();if($('q').value)p.set('q',$('q').value);if($('fs').value)p.set('status',$('fs').value);if($('ft').value)p.set('tipo',$('ft').value);if($('fa').value)p.set('area_min',$('fa').value);if($('fo').checked)p.set('so_sobrepostos','1');
+ const r=await j('/api/search?'+p.toString()+extra);$('res').innerHTML=`<h3>${br(r.total)} resultado(s) <span class="muted">· busca por ${r.modo}${r.total>r.itens.length?' · mostrando '+r.itens.length:''}</span></h3><table><tr><th>Código</th><th>Sit.</th><th>Condição</th><th>ha</th></tr>${r.itens.slice(0,200).map(i=>`<tr class="row" onclick="focus_('${i.cod_imovel}',${i.minx},${i.miny},${i.maxx},${i.maxy})"><td class="mono">…${esc(i.cod_imovel.slice(-8))}</td><td><span class="tag ${i.status}">${i.status}</span></td><td>${esc(i.condicao)}</td><td>${br(i.area_ha,1)}</td></tr>`).join('')}</table>`}
+function focus_(cod,x0,y0,x1,y1){const w=Math.max(x1-x0,1e-4),hh=Math.max(y1-y0,1e-4);view.x=(x0+x1)/2;view.y=(y0+y1)/2;view.s=Math.min(cv.width/w,cv.height/hh)*.55;sel=cod;loadMap();open_(cod)}
+$('go').onclick=()=>search();$('q').onkeydown=e=>{if(e.key==='Enter')search()};$('area').onclick=()=>search('&bbox='+bbox().join(','));
+// ---- pessoas ----
+async function pes(){const r=await j('/api/pessoas?q='+encodeURIComponent($('pq').value));$('pres').innerHTML=r.length?r.map(p=>`<h3>${esc(p.nome)} ${p.ficticio?'<span class="tag">fictício</span>':''}</h3><div class="mono">CPF ${esc(p.cpf_mask)}</div><table><tr><th>Imóvel</th><th>Sit.</th><th>ha</th><th>Papel</th></tr>${p.imoveis.map(i=>`<tr><td class="mono">${esc(i.cod_imovel)}</td><td>${ST[i.status]}</td><td>${br(i.area_ha,1)}</td><td>${esc(i.papel)}</td></tr>`).join('')}</table>`).join('<hr>'):'<span class="muted">Nenhuma pessoa encontrada.</span>'}
+$('pgo').onclick=pes;$('pq').onkeydown=e=>{if(e.key==='Enter')pes()};
+async function loadOc(){const r=await j('/api/ocorrencias');$('oclist').innerHTML=r.length?'<table><tr><th>ID</th><th>Imóvel</th><th>Etapa</th><th>Decisão</th><th>SHA-256</th><th>Atualizada</th></tr>'+r.map(o=>`<tr class="row" onclick="window.open('ocorrencia.html?id=${encodeURIComponent(o.id)}')"><td>${esc(o.id)}</td><td class="mono">…${esc((o.cod_imovel||'').slice(-8))}</td><td>${o.etapa+1}</td><td>${esc(o.decisao)}</td><td class="mono">${o.sha256.slice(0,12)}…</td><td>${esc(o.atualizado_em)}</td></tr>`).join('')+'</table>':'<span class="muted">Nenhuma ocorrência registrada.</span>'}
+$('ocr').onclick=loadOc;
+async function loadAud(){const r=await j('/api/auditoria');$('chain').innerHTML=r.cadeia_integra?'<div class="notice ok">Cadeia de hashes íntegra: nenhum registro de auditoria foi alterado ou removido.</div>':`<div class="notice">Cadeia quebrada no registro ${r.seq_invalida}.</div>`;$('auds').innerHTML='<tr><th>#</th><th>Data/hora (UTC)</th><th>Usuário</th><th>Ação</th><th>Detalhe</th></tr>'+r.itens.map(a=>`<tr><td>${a.seq}</td><td>${esc(a.ts)}</td><td>${esc(a.usuario)}</td><td>${esc(a.acao)}</td><td class="mono">${esc(a.detalhe)}</td></tr>`).join('')}
+addEventListener('resize',()=>{if(document.getElementById('v-busca').classList.contains('on'))resize()});painel();
+</script></body></html>
