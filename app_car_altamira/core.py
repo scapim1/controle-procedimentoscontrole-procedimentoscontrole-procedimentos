@@ -30,6 +30,12 @@ CREATE TABLE IF NOT EXISTS ocorrencias(
  criado_em TEXT, atualizado_em TEXT);
 CREATE TABLE IF NOT EXISTS auditoria(
  seq INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, usuario TEXT, acao TEXT, detalhe TEXT, prev_hash TEXT, hash TEXT);
+CREATE TABLE IF NOT EXISTS territorios(
+ id INTEGER PRIMARY KEY, nome TEXT, etnia TEXT, fase TEXT, modalidade TEXT, municipio TEXT, area_ha REAL,
+ minx REAL, miny REAL, maxx REAL, maxy REAL, geom TEXT, geom_s TEXT, fonte TEXT, snapshot TEXT, props TEXT);
+CREATE TABLE IF NOT EXISTS sobreposicoes_ti(
+ cod_imovel TEXT, ti_id INTEGER, area_ha REAL, limiar_ha REAL, calculado_em TEXT, PRIMARY KEY(cod_imovel,ti_id));
+CREATE INDEX IF NOT EXISTS i_sti ON sobreposicoes_ti(ti_id);
 CREATE TABLE IF NOT EXISTS arquivos(
  sha256 TEXT PRIMARY KEY, nome TEXT, bytes INTEGER, origem TEXT, registrado_em TEXT);
 """
@@ -114,3 +120,53 @@ def compute_overlaps(c, usuario='sistema', limiar_ha=1.0, log=print):
                 c.execute('INSERT OR REPLACE INTO sobreposicoes VALUES(?,?,?,?,?,?)', (a_, b_, round(a, 4), limiar_ha, now, cat)); k += cat == 'ativos'; kc += cat == 'cancelado'
     audit(c, usuario, 'calcular_sobreposicoes', {'limiar_ha': limiar_ha, 'universo': 'IRU; pares entre não cancelados (categoria ativos) e cancelado×não cancelado (categoria cancelado)', 'crs': 'EPSG:6933', 'pares_ativos': k, 'pares_com_cancelado': kc})
     c.commit(); log(f'{k} pares (não cancelados) + {kc} pares com cancelado, interseção > {limiar_ha} ha')
+
+
+# ---------- terras indígenas (camada FUNAI) ----------
+def _pick(p, *keys):
+    low = {k.lower(): v for k, v in p.items()}
+    for k in keys:
+        if low.get(k) not in (None, ''): return low[k]
+    return None
+
+def import_ti(path, usuario='sistema', snapshot=None, limiar_ha=1.0, log=print):
+    """Importa polígonos de terras indígenas (GeoJSON do serviço Funai:tis_poligonais) que tocam o extent dos imóveis e calcula interseções."""
+    from shapely.geometry import shape, mapping, box
+    from shapely.validation import make_valid
+    raw = open(path, 'rb').read(); sha = hashlib.sha256(raw).hexdigest(); d = json.loads(raw)
+    snapshot = snapshot or datetime.date.today().isoformat(); c = db()
+    e = c.execute("SELECT MIN(minx),MIN(miny),MAX(maxx),MAX(maxy) FROM imoveis WHERE fonte LIKE 'SICAR%'").fetchone()
+    ebox = box(e[0], e[1], e[2], e[3]); c.execute('DELETE FROM territorios'); n = 0
+    for f in d['features']:
+        if not f.get('geometry'): continue
+        g = shape(f['geometry']); g = g if g.is_valid else make_valid(g)
+        if not g.intersects(ebox): continue
+        p = f['properties']; b = g.bounds
+        c.execute('INSERT INTO territorios(nome,etnia,fase,modalidade,municipio,area_ha,minx,miny,maxx,maxy,geom,geom_s,fonte,snapshot,props) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', (
+            _pick(p, 'terrai_nom', 'nome', 'nome_ti', 'ti_nome'), _pick(p, 'etnia_nome', 'etnia'), _pick(p, 'fase_ti', 'fase', 'fase_ti_nom'), _pick(p, 'modalidade_ti', 'modalidade'),
+            _pick(p, 'municipio_nom', 'municipio'), _pick(p, 'superficie_perimetro_ha', 'superficie', 'area_ha'), b[0], b[1], b[2], b[3],
+            json.dumps(mapping(g)), json.dumps(mapping(g.simplify(0.0005, preserve_topology=True))), 'FUNAI (geoserviço público)', snapshot, json.dumps(p, ensure_ascii=False))); n += 1
+    c.execute('INSERT OR REPLACE INTO arquivos VALUES(?,?,?,?,?)', (sha, os.path.basename(path), len(raw), 'importação FUNAI', time.strftime('%Y-%m-%dT%H:%M:%S')))
+    audit(c, usuario, 'importar_territorios', {'arquivo': os.path.basename(path), 'sha256': sha, 'territorios_no_extent': n, 'snapshot': snapshot})
+    c.commit(); log(f'{n} territórios indígenas no extent dos imóveis (sha256 {sha[:12]}…)')
+    compute_ti(c, usuario, limiar_ha, log); c.close(); return n
+
+def compute_ti(c, usuario='sistema', limiar_ha=1.0, log=print):
+    import numpy as np, shapely
+    from shapely.geometry import shape
+    from shapely.strtree import STRtree
+    from shapely.validation import make_valid
+    from pyproj import Transformer
+    T = Transformer.from_crs(4674, 6933, always_xy=True)
+    pr = lambda g: shapely.transform(g if g.is_valid else make_valid(g), lambda a: np.column_stack(T.transform(a[:, 0], a[:, 1])))
+    tis = [(r['id'], pr(shape(json.loads(r['geom'])))) for r in c.execute('SELECT id,geom FROM territorios')]
+    c.execute('DELETE FROM sobreposicoes_ti'); k = 0
+    if tis:
+        tree = STRtree([g for _, g in tis]); now = time.strftime('%Y-%m-%dT%H:%M:%S')
+        for r in c.execute("SELECT cod_imovel,geom FROM imoveis WHERE tipo='IRU' AND status!='CA'").fetchall():
+            g = pr(shape(json.loads(r['geom'])))
+            for j in tree.query(g):
+                a = g.intersection(tis[j][1]).area / 1e4
+                if a > limiar_ha: c.execute('INSERT OR REPLACE INTO sobreposicoes_ti VALUES(?,?,?,?,?)', (r['cod_imovel'], tis[j][0], round(a, 4), limiar_ha, now)); k += 1
+    audit(c, usuario, 'calcular_interseccoes_ti', {'limiar_ha': limiar_ha, 'universo': 'IRU não cancelados', 'crs': 'EPSG:6933', 'pares': k})
+    c.commit(); log(f'{k} interseções IRU × terra indígena > {limiar_ha} ha')

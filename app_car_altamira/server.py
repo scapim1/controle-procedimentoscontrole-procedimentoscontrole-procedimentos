@@ -31,6 +31,8 @@ def api_search(q):
         where.append('maxx>=? AND minx<=? AND maxy>=? AND miny<=?'); args += [x0, x1, y0, y1]
     if q.get('so_sobrepostos', [''])[0] == '1':
         where.append('(cod_imovel IN (SELECT a FROM sobreposicoes) OR cod_imovel IN (SELECT b FROM sobreposicoes))')
+    if q.get('so_ti', [''])[0] == '1': where.append('cod_imovel IN (SELECT cod_imovel FROM sobreposicoes_ti)')
+    if q.get('ti', [''])[0]: where.append('cod_imovel IN (SELECT cod_imovel FROM sobreposicoes_ti WHERE ti_id=?)'); args.append(int(q['ti'][0]))
     amin = q.get('area_min', [''])[0]
     if amin: where.append('area_ha>=?'); args.append(float(amin))
     lim = min(int(q.get('limite', ['500'])[0]), 3000)
@@ -44,8 +46,20 @@ def api_map(q):
     zoomS = float(q.get('res', ['0'])[0])
     r = rows(c, 'SELECT cod_imovel,status,tipo,geom_s FROM imoveis WHERE maxx>=? AND minx<=? AND maxy>=? AND miny<=? LIMIT 6000', (x0, x1, y0, y1))
     ov = set(x['a'] for x in rows(c, 'SELECT a FROM sobreposicoes')) | set(x['b'] for x in rows(c, 'SELECT b FROM sobreposicoes'))
+    tiset = set(x['cod_imovel'] for x in rows(c, 'SELECT cod_imovel FROM sobreposicoes_ti'))
     c.close()
-    return [{'c': x['cod_imovel'], 's': x['status'], 't': x['tipo'], 'o': x['cod_imovel'] in ov, 'g': json.loads(x['geom_s'])} for x in r]
+    return [{'c': x['cod_imovel'], 's': x['status'], 't': x['tipo'], 'o': x['cod_imovel'] in ov, 'ti': x['cod_imovel'] in tiset, 'g': json.loads(x['geom_s'])} for x in r]
+
+def api_ti_map(q):
+    c = core.db(); x0, y0, x1, y1 = map(float, q['bbox'][0].split(','))
+    r = rows(c, 'SELECT id,nome,fase,geom_s FROM territorios WHERE maxx>=? AND minx<=? AND maxy>=? AND miny<=?', (x0, x1, y0, y1)); c.close()
+    return [{'id': x['id'], 'n': x['nome'], 'f': x['fase'], 'g': json.loads(x['geom_s'])} for x in r]
+
+def api_ti_lista():
+    c = core.db()
+    r = rows(c, '''SELECT t.id,t.nome,t.fase,t.modalidade,t.etnia,t.area_ha,COUNT(s.cod_imovel) imoveis,ROUND(SUM(s.area_ha),2) soma_ha
+                   FROM territorios t LEFT JOIN sobreposicoes_ti s ON s.ti_id=t.id GROUP BY t.id ORDER BY soma_ha DESC''')
+    c.close(); return r
 
 def api_imovel(cod):
     c = core.db(); r = c.execute('SELECT * FROM imoveis WHERE cod_imovel=?', (cod,)).fetchone()
@@ -55,6 +69,7 @@ def api_imovel(cod):
     d['sobreposicoes'] = rows(c, 'SELECT CASE WHEN a=? THEN b ELSE a END AS outro, area_ha, categoria FROM sobreposicoes WHERE a=? OR b=? ORDER BY area_ha DESC', (cod, cod, cod))
     for o in d['sobreposicoes']:
         x = c.execute('SELECT status,condicao,area_ha,dat_criacao FROM imoveis WHERE cod_imovel=?', (o['outro'],)).fetchone(); o.update(dict(x) if x else {})
+    d['terras_indigenas'] = rows(c, 'SELECT t.id,t.nome,t.fase,t.modalidade,s.area_ha FROM sobreposicoes_ti s JOIN territorios t ON t.id=s.ti_id WHERE s.cod_imovel=? ORDER BY s.area_ha DESC', (cod,))
     d['ocorrencias'] = rows(c, 'SELECT id,etapa,decisao,atualizado_em FROM ocorrencias WHERE cod_imovel=? ORDER BY atualizado_em DESC', (cod,))
     core.audit(c, USER, 'ver_imovel', {'cod_imovel': cod}); c.commit(); c.close(); return d
 
@@ -71,6 +86,7 @@ def api_stats():
       'por_tipo': rows(c, 'SELECT tipo,COUNT(*) n FROM imoveis GROUP BY tipo'),
       'condicoes': rows(c, 'SELECT condicao,COUNT(*) n FROM imoveis GROUP BY condicao ORDER BY n DESC'),
       'pares': c.execute("SELECT COUNT(*) FROM sobreposicoes WHERE categoria='ativos'").fetchone()[0], 'pessoas': c.execute('SELECT COUNT(*) FROM pessoas').fetchone()[0],
+      'imoveis_ti': c.execute('SELECT COUNT(DISTINCT cod_imovel) FROM sobreposicoes_ti').fetchone()[0], 'territorios': c.execute('SELECT COUNT(*) FROM territorios').fetchone()[0],
       'ocorrencias': c.execute('SELECT COUNT(*) FROM ocorrencias').fetchone()[0],
       'snapshot': (c.execute('SELECT MAX(snapshot) FROM imoveis').fetchone()[0]),
       'extent': list(c.execute('SELECT MIN(minx),MIN(miny),MAX(maxx),MAX(maxy) FROM imoveis').fetchone())}
@@ -101,6 +117,8 @@ class H(BaseHTTPRequestHandler):
             if p == '/api/stats': return self.send(200, api_stats())
             if p == '/api/search': return self.send(200, api_search(q))
             if p == '/api/map': return self.send(200, api_map(q))
+            if p == '/api/ti_map': return self.send(200, api_ti_map(q))
+            if p == '/api/ti': return self.send(200, api_ti_lista())
             if p == '/api/pessoas': return self.send(200, api_pessoas(q))
             if p.startswith('/api/imovel/'):
                 r = api_imovel(p.split('/')[-1]); return self.send(200 if r else 404, r or {'erro': 'não encontrado'})
@@ -117,8 +135,13 @@ class H(BaseHTTPRequestHandler):
         except Exception as e: return self.send(500, {'erro': str(e)})
     def do_POST(self):
         try:
-            n = int(self.headers.get('Content-Length', 0)); body = json.loads(self.rfile.read(n) or b'{}')
+            n = int(self.headers.get('Content-Length', 0)); assert n < 400_000_000; body = json.loads(self.rfile.read(n) or b'{}')
             if self.path == '/api/ocorrencia': return self.send(200, save_oc(body))
+            if self.path == '/api/importar_ti':
+                if not body.get('features'): return self.send(400, {'erro': 'arquivo não parece GeoJSON de territórios'})
+                path = os.path.join(core.DATA, 'territorios_indigenas_importado.geojson'); open(path, 'w').write(json.dumps(body))
+                nn = core.import_ti(path, usuario=USER, snapshot=datetime.date.today().isoformat(), log=lambda *a: None)
+                return self.send(200, {'territorios': nn})
             return self.send(404, {'erro': 'rota'})
         except Exception as e: return self.send(500, {'erro': str(e)})
 

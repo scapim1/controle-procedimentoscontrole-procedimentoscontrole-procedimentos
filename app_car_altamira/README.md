@@ -19,6 +19,12 @@ python3 server.py --usuario "Seu Nome"                         # http://127.0.0.
 - **Auditoria**: toda consulta e alteração é registrada em cadeia de hashes (detecta adulteração).
 - **Importação**: registra o SHA-256 do arquivo importado e calcula interseções (> 1 ha, EPSG:6933, união por imóvel).
 
+## Terras indígenas (Ituna/Itatá e demais)
+O módulo calcula a interseção dos IRU não cancelados com a camada de terras indígenas da FUNAI (> 1 ha, EPSG:6933) e mostra: polígonos tracejados no mapa, filtro "só c/ terra indígena", filtro por território (ex.: Ituna/Itatá), tabela no Painel e a lista de territórios na ficha de cada imóvel.
+1. No PowerShell, dentro de `app_car_altamira`: `powershell -ExecutionPolicy Bypass -File .\baixar_terras_indigenas.ps1` (baixa `data\tis_funai.geojson`).
+2. No app, aba **Painel** → **Importar camada de terras indígenas** → escolha o arquivo. (Ou: `py import_ti.py data\tis_funai.geojson`.)
+O banco entregue **não** traz a camada: ela deve vir da fonte oficial. A interseção é indício espacial; categoria, fase e ato do território devem ser confirmados com a FUNAI.
+
 ## Proteção de dados (LGPD) — decisões de projeto
 - **CPF nunca é gravado em claro**: armazena-se HMAC-SHA256 (com chave local `data/pepper.key`) para busca exata; a tela mostra só a máscara `***.123.456-**`. Não há busca parcial por CPF.
 - Busca por CPF **não grava o CPF** na auditoria (registra `<cpf>`).
