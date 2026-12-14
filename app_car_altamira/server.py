@@ -81,7 +81,7 @@ def save_oc(body):
     raw = json.dumps(ficha, ensure_ascii=False, sort_keys=True); sha = hashlib.sha256(raw.encode()).hexdigest(); now = datetime.datetime.now().isoformat(timespec='seconds')
     old = c.execute('SELECT 1 FROM ocorrencias WHERE id=?', (_id,)).fetchone()
     cod = ficha.get('carId') or body.get('cod_imovel') or ''
-    m = re.search(r'PA-\d{7}-[0-9A-F]{32}', cod.upper()); cod = m.group(0) if m else body.get('cod_imovel')
+    m = re.search(r'PA-\d{7}-[0-9A-Z]{32}', cod.upper()); cod = m.group(0) if m else body.get('cod_imovel')
     if old: c.execute('UPDATE ocorrencias SET cod_imovel=?,etapa=?,decisao=?,ficha=?,sha256=?,atualizado_em=? WHERE id=?', (cod, body.get('etapa', 0), ficha.get('decision', ''), raw, sha, now, _id))
     else: c.execute('INSERT INTO ocorrencias VALUES(?,?,?,?,?,?,?,?)', (_id, cod, body.get('etapa', 0), ficha.get('decision', ''), raw, sha, now, now))
     core.audit(c, USER, 'salvar_ocorrencia' if old else 'criar_ocorrencia', {'id': _id, 'sha256': sha, 'cod_imovel': cod}); c.commit(); c.close()
